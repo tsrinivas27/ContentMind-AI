@@ -297,17 +297,35 @@ def _esc(value: Any) -> str:
     return html.escape(str(value or ""))
 
 
+def _render_html(markup: str, target: Any = None) -> None:
+    """Render HTML via st.markdown without CommonMark indented-code-block artifacts."""
+    cleaned = "\n".join(line.lstrip() for line in markup.splitlines() if line.strip())
+    (target or st).markdown(cleaned, unsafe_allow_html=True)
+
+
+def _get_secret(key: str, default: str = "") -> str:
+    """Read a setting from environment variables or Streamlit Cloud st.secrets."""
+    env_val = os.getenv(key, "").strip()
+    if env_val:
+        return env_val
+    try:
+        secret_val = st.secrets.get(key, "")
+        return str(secret_val).strip() if secret_val else default
+    except Exception:
+        return default
+
+
 def get_runtime_credentials() -> dict[str, str]:
-    """Retrieve API credentials from session overrides or environment variables."""
+    """Retrieve API credentials from session overrides, env vars, or Streamlit secrets."""
     return {
         "hindsight_api_key": st.session_state.get("override_hindsight_key")
-        or os.getenv("HINDSIGHT_API_KEY", ""),
+        or _get_secret("HINDSIGHT_API_KEY"),
         "hindsight_base_url": st.session_state.get("override_hindsight_url")
-        or os.getenv("HINDSIGHT_BASE_URL", DEFAULT_HINDSIGHT_BASE_URL),
+        or _get_secret("HINDSIGHT_BASE_URL", DEFAULT_HINDSIGHT_BASE_URL),
         "groq_api_key": st.session_state.get("override_groq_key")
-        or os.getenv("GROQ_API_KEY", ""),
+        or _get_secret("GROQ_API_KEY"),
         "groq_model": st.session_state.get("override_groq_model")
-        or os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL),
+        or _get_secret("GROQ_MODEL", DEFAULT_GROQ_MODEL),
     }
 
 
@@ -360,7 +378,7 @@ def render_sidebar(
     agent: ContentStrategyAgent,
 ) -> tuple[str, str]:
     """Render professional SaaS sidebar navigation and brand context."""
-    st.sidebar.markdown(
+    _render_html(
         """
         <div style="padding: 0.25rem 0 0.75rem 0;">
             <div style="font-size: 1.25rem; font-weight: 800; color: #F8FAFC; letter-spacing: -0.02em;">
@@ -371,7 +389,7 @@ def render_sidebar(
             </div>
         </div>
         """,
-        unsafe_allow_html=True,
+        target=st.sidebar,
     )
 
     brand_names = list(profiles.keys())
@@ -406,7 +424,7 @@ def render_sidebar(
     h_status = get_hindsight_status_summary(memory)
     g_pill = "cm-pill-green" if agent.is_configured() else "cm-pill-amber"
     g_label = "Configured" if agent.is_configured() else "Missing Key"
-    st.sidebar.markdown(
+    _render_html(
         f"""
         <div class="cm-card" style="padding: 0.8rem 0.9rem;">
             <div class="cm-kpi-label" style="margin-bottom: 0.45rem;">Integrations</div>
@@ -420,7 +438,7 @@ def render_sidebar(
             </div>
         </div>
         """,
-        unsafe_allow_html=True,
+        target=st.sidebar,
     )
 
     return selected_brand, page
@@ -433,7 +451,7 @@ def render_header(brand_name: str, subtitle: str, badge_text: str = "") -> None:
         if badge_text
         else f'<span class="cm-pill cm-pill-blue">Bank: {_esc(brand_to_bank_id(brand_name))}</span>'
     )
-    st.markdown(
+    _render_html(
         f"""
         <div class="cm-hero">
             <div class="cm-hero-top">
@@ -444,13 +462,12 @@ def render_header(brand_name: str, subtitle: str, badge_text: str = "") -> None:
                 <div>{badge_html}</div>
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
 def _render_kpi_card(col, label: str, value: str, sub: str) -> None:
-    col.markdown(
+    _render_html(
         f"""
         <div class="cm-kpi-card">
             <div class="cm-kpi-label">{_esc(label)}</div>
@@ -458,7 +475,7 @@ def _render_kpi_card(col, label: str, value: str, sub: str) -> None:
             <div class="cm-kpi-sub">{_esc(sub)}</div>
         </div>
         """,
-        unsafe_allow_html=True,
+        target=col,
     )
 
 
@@ -524,7 +541,7 @@ def render_dashboard(
             if is_synthetic
             else ""
         )
-        st.markdown(
+        _render_html(
             f"""
             <div class="cm-card">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
@@ -536,8 +553,7 @@ def render_dashboard(
                     <strong>Target Audience:</strong> {_esc(profile.get('target_audience', 'Not set'))}
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     with action_col2:
         if st.button("Load Demo Data", type="primary", width="stretch", help="Import synthetic sample records into Hindsight without duplicates"):
@@ -1584,7 +1600,7 @@ def render_memory_explorer(brand_name: str, memory: HindsightMemoryManager) -> N
     h_status = get_hindsight_status_summary(memory)
     s_col1, s_col2 = st.columns([3, 1])
     with s_col1:
-        st.markdown(
+        _render_html(
             f"""
             <div class="cm-card">
                 <span class="cm-pill {h_status['pill_class']}">API Status: {_esc(h_status['label'])}</span>
@@ -1592,8 +1608,7 @@ def render_memory_explorer(brand_name: str, memory: HindsightMemoryManager) -> N
                 &nbsp; <span class="cm-pill cm-pill-purple">Bank: {_esc(brand_to_bank_id(brand_name))}</span>
                 <div style="margin-top:0.45rem; color:#94A3B8; font-size:0.85rem;">{_esc(h_status['sub'])}</div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
     with s_col2:
         if st.button("Verify Hindsight API", type="primary", width="stretch"):
@@ -1903,7 +1918,7 @@ def render_settings(
             h_url = st.text_input(
                 "Hindsight Base URL",
                 value=st.session_state.get("override_hindsight_url")
-                or os.getenv("HINDSIGHT_BASE_URL", DEFAULT_HINDSIGHT_BASE_URL),
+                or _get_secret("HINDSIGHT_BASE_URL", DEFAULT_HINDSIGHT_BASE_URL),
             )
             h_key = st.text_input(
                 "Hindsight API Key (Optional Override)",
@@ -1923,7 +1938,7 @@ def render_settings(
             )
             current_model = (
                 st.session_state.get("override_groq_model")
-                or os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+                or _get_secret("GROQ_MODEL", DEFAULT_GROQ_MODEL)
             )
             model_options = list(SUPPORTED_GROQ_MODELS)
             if current_model and current_model not in model_options:
@@ -1949,7 +1964,7 @@ def render_settings(
         h_status = get_hindsight_status_summary(memory)
         g_pill = "cm-pill-green" if agent.is_configured() else "cm-pill-amber"
         g_label = "Key Configured" if agent.is_configured() else "Missing Key"
-        st.markdown(
+        _render_html(
             f"""
             <div class="cm-card">
                 <div class="cm-field-label">Hindsight Cloud</div>
@@ -1960,8 +1975,7 @@ def render_settings(
                     <span class="cm-pill cm-pill-blue">{_esc(agent.model)}</span>
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True,
+            """
         )
 
         if st.button("Test Hindsight Connection", type="primary", width="stretch"):

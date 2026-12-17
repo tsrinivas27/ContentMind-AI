@@ -44,6 +44,11 @@ def test_empty_brand_dataset_renders_cleanly():
         at.sidebar.radio[0].set_value(page_name)
         at.run()
         assert not at.exception, f"Empty dataset failed on {page_name}: {at.exception}"
+        if page_name == "Dashboard":
+            # Ensure Brand Strategy Focus card does not render as raw HTML/code block
+            md_text = "\n".join(m.value for m in at.markdown)
+            assert "    <div" not in md_text
+            assert "    </div>" not in md_text
 
 
 def test_content_history_regex_search_does_not_crash():
