@@ -71,7 +71,10 @@ def test_filter_and_kpis():
     kpis = compute_kpis(tech_df)
     assert kpis["total_posts"] == 30
     assert kpis["total_impressions"] > 0
-    assert kpis["avg_engagement_rate"] > 0
+    assert kpis["total_views"] == kpis["total_impressions"]
+    assert kpis["total_likes"] > 0
+    assert kpis["best_content_title"] != "N/A"
+    assert kpis["best_content_er"] > 0
     assert kpis["top_channel"] != "N/A"
 
 
@@ -113,9 +116,15 @@ def test_append_content_record_persists(tmp_path):
 
 def test_gap_analysis_and_charts():
     df = filter_by_brand(load_content_data(SAMPLE_CSV), "TechNova")
-    gaps = analyze_content_gaps(df)
+    gaps = analyze_content_gaps(
+        df,
+        brand_profile={"content_pillars": ["Python programming", "Quantum Computing"]},
+    )
 
     assert "Blog" in gaps["missing_channels"]
+    assert "Quantum Computing" in gaps["unexplored_topics"]
+    assert any(u["content_format"] == "Promotional Post" for u in gaps["underperforming_formats"])
+    assert len(gaps["new_opportunities"]) >= 1
     assert not gaps["topic_distribution"].empty
 
     summary_text = build_analytics_context_summary(df)

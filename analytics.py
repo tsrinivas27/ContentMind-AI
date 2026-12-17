@@ -243,29 +243,56 @@ def compute_kpis(df: pd.DataFrame) -> dict[str, Any]:
         return {
             "total_posts": 0,
             "total_impressions": 0,
+            "total_views": 0,
             "total_clicks": 0,
+            "total_likes": 0,
+            "total_comments": 0,
+            "total_shares": 0,
             "total_conversions": 0,
             "avg_engagement_rate": 0.0,
             "avg_ctr": 0.0,
             "top_channel": "N/A",
             "top_format": "N/A",
             "top_topic": "N/A",
+            "best_content_title": "N/A",
+            "best_content_er": 0.0,
+            "best_content_channel": "N/A",
+            "best_content_format": "N/A",
+            "best_content_views": 0,
+            "best_content_likes": 0,
         }
 
     by_channel = df.groupby("channel")["engagement_rate"].mean()
     by_format = df.groupby("content_format")["engagement_rate"].mean()
     by_topic = df.groupby("topic")["conversions"].sum()
 
+    best_row = df.sort_values(
+        ["engagement_rate", "likes", "conversions"],
+        ascending=[False, False, False],
+    ).iloc[0]
+
+    total_views = int(df["impressions"].sum())
+
     return {
         "total_posts": int(len(df)),
-        "total_impressions": int(df["impressions"].sum()),
+        "total_impressions": total_views,
+        "total_views": total_views,
         "total_clicks": int(df["clicks"].sum()),
+        "total_likes": int(df["likes"].sum()),
+        "total_comments": int(df["comments"].sum()),
+        "total_shares": int(df["shares"].sum()),
         "total_conversions": int(df["conversions"].sum()),
         "avg_engagement_rate": round(float(df["engagement_rate"].mean()), 2),
         "avg_ctr": round(float(df["ctr"].mean()), 2),
         "top_channel": str(by_channel.idxmax()) if not by_channel.empty else "N/A",
         "top_format": str(by_format.idxmax()) if not by_format.empty else "N/A",
         "top_topic": str(by_topic.idxmax()) if not by_topic.empty else "N/A",
+        "best_content_title": str(best_row.get("title", "N/A")),
+        "best_content_er": round(float(best_row.get("engagement_rate", 0.0)), 2),
+        "best_content_channel": str(best_row.get("channel", "N/A")),
+        "best_content_format": str(best_row.get("content_format", "N/A")),
+        "best_content_views": int(best_row.get("impressions", 0)),
+        "best_content_likes": int(best_row.get("likes", 0)),
     }
 
 
@@ -305,6 +332,8 @@ def summarize_performance(df: pd.DataFrame) -> dict[str, Any]:
         "content_format",
         "topic",
         "funnel_stage",
+        "impressions",
+        "likes",
         "engagement_rate",
         "ctr",
         "conversions",
@@ -321,14 +350,46 @@ def summarize_performance(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def analyze_content_gaps(df: pd.DataFrame) -> dict[str, Any]:
-    """Identify missing channels, formats, funnel stages, and high-opportunity areas."""
+DEFAULT_STRATEGIC_TOPICS = [
+    "Case studies & ROI",
+    "System design & architecture",
+    "Observability & monitoring",
+    "Developer onboarding & workflows",
+]
+
+
+def analyze_content_gaps(
+    df: pd.DataFrame,
+    brand_profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Identify unexplored topics, underperforming formats, missing channels/stages, and new opportunities."""
+    pillars = []
+    if isinstance(brand_profile, dict):
+        raw_pillars = brand_profile.get("content_pillars", [])
+        if isinstance(raw_pillars, list):
+            pillars = [str(p).strip() for p in raw_pillars if str(p).strip()]
+
+    candidate_topics: list[str] = []
+    seen_lower: set[str] = set()
+    for t in [*pillars, *DEFAULT_STRATEGIC_TOPICS]:
+        low = t.lower()
+        if low not in seen_lower:
+            seen_lower.add(low)
+            candidate_topics.append(t)
+
     if df.empty:
         return {
             "missing_channels": list(EXPECTED_CHANNELS),
             "missing_formats": list(EXPECTED_FORMATS),
             "missing_funnel_stages": list(EXPECTED_FUNNEL_STAGES),
             "underrepresented_funnel_stages": [],
+            "unexplored_topics": candidate_topics,
+            "low_coverage_topics": [],
+            "underperforming_formats": [],
+            "new_opportunities": [
+                f"Launch foundational content around '{topic}' using a high-engagement Educational Carousel or Tutorial Video."
+                for topic in candidate_topics[:3]
+            ],
             "high_opportunity_areas": [],
             "topic_distribution": pd.DataFrame(),
             "funnel_format_matrix": pd.DataFrame(),
@@ -337,10 +398,12 @@ def analyze_content_gaps(df: pd.DataFrame) -> dict[str, Any]:
     present_channels = set(df["channel"].dropna().unique())
     present_formats = set(df["content_format"].dropna().unique())
     present_funnels = set(df["funnel_stage"].dropna().unique())
+    present_topics_lower = {str(t).strip().lower() for t in df["topic"].dropna().unique() if str(t).strip()}
 
     missing_channels = [c for c in EXPECTED_CHANNELS if c not in present_channels]
     missing_formats = [f for f in EXPECTED_FORMATS if f not in present_formats]
     missing_funnel_stages = [s for s in EXPECTED_FUNNEL_STAGES if s not in present_funnels]
+    unexplored_topics = [t for t in candidate_topics if t.lower() not in present_topics_lower]
 
     total = len(df)
     funnel_counts = df["funnel_stage"].value_counts()
@@ -367,12 +430,24 @@ def analyze_content_gaps(df: pd.DataFrame) -> dict[str, Any]:
     format_stats = df.groupby("content_format").agg(
         posts=("content_id", "count"),
         avg_eng=("engagement_rate", "mean"),
+        avg_ctr=("ctr", "mean"),
         conversions=("conversions", "sum"),
     )
-    for fmt, row in format_stats.iterrows():
+    underperforming_formats: list[dict[str, Any]] = []
+    for fmt, row in format_stats.sort_values("avg_eng", ascending=True).iterrows():
         if row["avg_eng"] >= avg_eng and row["posts"] <= 2:
             high_opportunity_areas.append(
                 f"Format '{fmt}' delivers {row['avg_eng']:.2f}% avg engagement with only {int(row['posts'])} post(s)."
+            )
+        if row["avg_eng"] < avg_eng:
+            underperforming_formats.append(
+                {
+                    "content_format": str(fmt),
+                    "posts": int(row["posts"]),
+                    "avg_engagement_rate": round(float(row["avg_eng"]), 2),
+                    "avg_ctr": round(float(row["avg_ctr"]), 2),
+                    "delta_vs_avg": round(float(row["avg_eng"] - avg_eng), 2),
+                }
             )
 
     topic_distribution = (
@@ -386,6 +461,34 @@ def analyze_content_gaps(df: pd.DataFrame) -> dict[str, Any]:
     )
     topic_distribution["avg_engagement_rate"] = topic_distribution["avg_engagement_rate"].round(2)
 
+    low_coverage_topics = [
+        f"{row['topic']} ({int(row['posts'])} post(s), {row['avg_engagement_rate']:.2f}% ER)"
+        for _, row in topic_distribution.iterrows()
+        if int(row["posts"]) <= 2
+    ]
+
+    top_format = str(format_stats["avg_eng"].idxmax()) if not format_stats.empty else "Educational Carousel"
+    top_channel = str(channel_stats["avg_eng"].idxmax()) if not channel_stats.empty else "LinkedIn"
+
+    new_opportunities: list[str] = []
+    for topic in unexplored_topics[:3]:
+        new_opportunities.append(
+            f"Create a {top_format} on unexplored topic '{topic}' for {top_channel} to tap into unaddressed audience interest."
+        )
+    if missing_formats:
+        new_opportunities.append(
+            f"Test untapped format(s) ({', '.join(missing_formats[:2])}) paired with your highest-converting topics."
+        )
+    if missing_channels:
+        new_opportunities.append(
+            f"Repurpose top {top_channel} {top_format} winners onto missing platform(s): {', '.join(missing_channels[:2])}."
+        )
+    if underperforming_formats:
+        worst = underperforming_formats[0]
+        new_opportunities.append(
+            f"Replace or rework '{worst['content_format']}' ({worst['avg_engagement_rate']}% ER vs {avg_eng:.2f}% avg) into {top_format} with concrete examples."
+        )
+
     funnel_format_matrix = pd.crosstab(df["funnel_stage"], df["content_format"])
 
     return {
@@ -393,6 +496,10 @@ def analyze_content_gaps(df: pd.DataFrame) -> dict[str, Any]:
         "missing_formats": missing_formats,
         "missing_funnel_stages": missing_funnel_stages,
         "underrepresented_funnel_stages": underrepresented_funnel_stages,
+        "unexplored_topics": unexplored_topics,
+        "low_coverage_topics": low_coverage_topics,
+        "underperforming_formats": underperforming_formats,
+        "new_opportunities": new_opportunities,
         "high_opportunity_areas": high_opportunity_areas,
         "topic_distribution": topic_distribution,
         "funnel_format_matrix": funnel_format_matrix,
@@ -412,7 +519,8 @@ def build_analytics_context_summary(df: pd.DataFrame) -> str:
     for _, row in perf["top_posts"].iterrows():
         top_lines.append(
             f"- {row['title']} ({row['channel']}, {row['content_format']}, {row['funnel_stage']}): "
-            f"{row['engagement_rate']:.2f}% ER, {row['ctr']:.2f}% CTR, {int(row['conversions'])} conversions. Note: {row['campaign_notes']}"
+            f"{row['engagement_rate']:.2f}% ER, {int(row.get('likes', 0))} likes, {int(row.get('impressions', 0))} views, "
+            f"{int(row['conversions'])} conversions. Note: {row['campaign_notes']}"
         )
 
     low_lines = []
@@ -422,16 +530,38 @@ def build_analytics_context_summary(df: pd.DataFrame) -> str:
             f"{row['engagement_rate']:.2f}% ER, {int(row['conversions'])} conversions. Note: {row['campaign_notes']}"
         )
 
+    recent_titles = (
+        df.sort_values("publish_date", ascending=False)["title"]
+        .dropna()
+        .astype(str)
+        .head(8)
+        .tolist()
+    )
+    underperf_fmt_str = (
+        ", ".join(
+            f"{u['content_format']} ({u['avg_engagement_rate']}% ER)"
+            for u in gaps["underperforming_formats"]
+        )
+        or "None"
+    )
+
     return (
         f"Campaign Metrics Summary ({kpis['total_posts']} posts):\n"
-        f"- Total Impressions: {kpis['total_impressions']:,}, Conversions: {kpis['total_conversions']:,}\n"
+        f"- Total Views (Impressions): {kpis['total_views']:,}, Total Likes: {kpis['total_likes']:,}, Conversions: {kpis['total_conversions']:,}\n"
         f"- Avg Engagement Rate: {kpis['avg_engagement_rate']}%, Avg CTR: {kpis['avg_ctr']}%\n"
+        f"- Best-Performing Content: {kpis['best_content_title']} ({kpis['best_content_er']}% ER on {kpis['best_content_channel']})\n"
         f"- Top Channel: {kpis['top_channel']} | Top Format: {kpis['top_format']} | Top Topic: {kpis['top_topic']}\n"
+        f"- Underperforming Formats: {underperf_fmt_str}\n"
+        f"- Unexplored Topics: {', '.join(gaps['unexplored_topics']) or 'None'}\n"
         f"- Missing Channels: {', '.join(gaps['missing_channels']) or 'None'}\n"
         f"- Missing Formats: {', '.join(gaps['missing_formats']) or 'None'}\n"
         f"- Missing Funnel Stages: {', '.join(gaps['missing_funnel_stages']) or 'None'}\n"
-        f"Top Performing Content:\n" + "\n".join(top_lines) + "\n"
-        f"Lower Performing Content:\n" + "\n".join(low_lines)
+        f"Recent Published Titles (avoid unnecessary repetition):\n"
+        + "\n".join(f"- {t}" for t in recent_titles)
+        + "\nTop Performing Content:\n"
+        + "\n".join(top_lines)
+        + "\nLower Performing Content:\n"
+        + "\n".join(low_lines)
     )
 
 

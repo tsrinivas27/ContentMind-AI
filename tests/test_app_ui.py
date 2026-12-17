@@ -137,3 +137,58 @@ def test_memory_comparison_new_session_clears_temporary_ui_state():
     assert not at.exception
     assert "last_comparison" not in at.session_state
     assert at.session_state["session_counter"] >= 2
+
+
+def test_strategy_seven_day_plan_and_memory_influence_render():
+    at = AppTest.from_file(APP_PATH, default_timeout=20)
+    at.session_state["last_strategy_result"] = {
+        "ok": True,
+        "use_memory": True,
+        "model": "llama-3.3-70b-versatile",
+        "content": "Strategy markdown",
+        "memory_context": {
+            "recalled_memories": [{"type": "world", "text": "Tutorial Videos average 7.8% ER"}],
+            "reflection_text": "Prioritize Tutorial Videos and Educational Carousels; avoid promo posts.",
+            "reflection_facts": [{"type": "world", "text": "TN-017 got 8.27% ER"}],
+        },
+        "structured": {
+            "strategy_summary": "Focus on deep technical tutorials.",
+            "recommended_formats": ["Tutorial Video (7.8% avg ER)"],
+            "repetition_guardrails": ["Avoid repeating Multi-Agent Workflows"],
+            "guardrails": ["Include code snippets"],
+            "content_gaps": ["Missing Blog guides"],
+            "strategies_to_avoid": ["Generic promo posts"],
+            "ideas": [
+                {
+                    "suggested_topic": "AsyncIO Profiling",
+                    "content_format": "Tutorial Video",
+                    "platform": "YouTube",
+                    "suggested_hook": "Cut Python latency in half",
+                    "reason": "High dev retention",
+                    "historical_evidence": "TN-030 reached 8.14% ER",
+                }
+            ],
+            "seven_day_plan": [
+                {
+                    "day": f"Day {i}",
+                    "platform": "LinkedIn",
+                    "content_format": "Educational Carousel",
+                    "topic": f"Topic {i}",
+                    "title": f"Post Title {i}",
+                    "hook": f"Hook {i}",
+                    "funnel_stage": "Consideration",
+                    "rationale": "Builds on top format",
+                }
+                for i in range(1, 8)
+            ],
+        },
+    }
+    at.run()
+    at.sidebar.radio[0].set_value("Generate Strategy")
+    at.run()
+    assert not at.exception
+    assert any(len(df.value) == 7 for df in at.dataframe)
+
+    at.sidebar.radio[0].set_value("Memory Explorer")
+    at.run()
+    assert not at.exception

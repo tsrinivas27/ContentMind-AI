@@ -485,21 +485,23 @@ def render_dashboard(
     )
     _render_kpi_card(
         c2,
-        "Total Impressions",
-        f"{kpis['total_impressions']:,}",
-        f"{kpis['avg_ctr']}% avg CTR",
+        "Total Views & Likes",
+        f"{kpis['total_views']:,} views",
+        f"{kpis['total_likes']:,} likes · {kpis['avg_ctr']}% CTR",
     )
     _render_kpi_card(
         c3,
         "Average Engagement Rate",
         f"{kpis['avg_engagement_rate']}%",
-        f"Top platform: {kpis['top_channel']}",
+        f"Top platform: {kpis['top_channel']} · {kpis['top_format']}",
     )
+    best_title = kpis.get("best_content_title", "N/A")
+    short_best = (best_title[:30] + "...") if len(best_title) > 33 else best_title
     _render_kpi_card(
         c4,
-        "Best Performing Format",
-        kpis["top_format"],
-        f"Top topic: {kpis['top_topic']}",
+        "Best-Performing Content",
+        short_best,
+        f"{kpis.get('best_content_er', 0.0)}% ER · {kpis.get('best_content_channel', 'N/A')}",
     )
     _render_kpi_card(
         c5,
@@ -997,6 +999,36 @@ def _render_strategy_result(result: dict[str, Any], show_memory_evidence: bool =
                 unsafe_allow_html=True,
             )
 
+        if structured.get("recommended_formats"):
+            with st.expander("Recommended High-Performing Formats", expanded=True):
+                for fmt_item in structured["recommended_formats"]:
+                    st.markdown(f"- {fmt_item}")
+
+        seven_day_plan = structured.get("seven_day_plan") or []
+        if seven_day_plan:
+            st.markdown("### Seven-Day Content Plan")
+            plan_df = pd.DataFrame(seven_day_plan)
+            display_cols = [c for c in ["day", "platform", "content_format", "topic", "title", "funnel_stage", "hook"] if c in plan_df.columns]
+            st.dataframe(
+                plan_df[display_cols],
+                hide_index=True,
+                width="stretch",
+                alt="Seven-day AI content strategy schedule across platforms and formats",
+            )
+            with st.expander("View 7-Day Hooks & Rationale", expanded=False):
+                for day_item in seven_day_plan:
+                    st.markdown(
+                        f"**{day_item.get('day', '')} — {day_item.get('title', '')}** "
+                        f"(`{day_item.get('platform', '')}` · `{day_item.get('content_format', '')}` · `{day_item.get('funnel_stage', '')}`)\n"
+                        f"- *Hook:* {day_item.get('hook', '')}\n"
+                        f"- *Rationale:* {day_item.get('rationale', '')}"
+                    )
+
+        if structured.get("repetition_guardrails"):
+            with st.expander("Repetition Avoidance Guardrails", expanded=False):
+                for item in structured["repetition_guardrails"]:
+                    st.markdown(f"- {item}")
+
         if structured.get("guardrails"):
             with st.expander("Brand Guardrails & Success Metrics", expanded=True):
                 for item in structured["guardrails"]:
@@ -1027,6 +1059,7 @@ def clear_temporary_ui_state() -> None:
         "explorer_list_result",
         "explorer_recall_result",
         "explorer_reflect_result",
+        "explorer_influence_preview_res",
         "persistence_check_result",
         "comparison_feedback_status",
         "new_session_notice",
@@ -1368,6 +1401,10 @@ def render_generate_strategy(
                 placeholder="Product launch date, offer details, or specific constraints...",
                 height=75,
             )
+            include_seven_day_plan = st.checkbox(
+                "Include 7-Day Content Plan (avoiding unnecessary repetition)",
+                value=True,
+            )
             generate_btn = st.form_submit_button("Generate Strategy", type="primary")
 
         if generate_btn:
@@ -1388,6 +1425,7 @@ def render_generate_strategy(
                         use_memory=use_memory,
                         target_audience=target_audience,
                         num_ideas=num_ideas,
+                        include_seven_day_plan=include_seven_day_plan,
                     )
                 st.session_state["last_strategy_result"] = res
                 st.session_state["last_strategy_meta"] = {
@@ -1444,9 +1482,9 @@ def render_gap_analysis(
     agent: ContentStrategyAgent,
 ) -> None:
     """Render Content Gap Analysis."""
-    render_header(brand_name, "Identify missing funnel stages, underused platforms, and untapped formats.")
+    render_header(brand_name, "Identify unexplored topics, underperforming formats, missing funnel stages, and new opportunities.")
 
-    gaps = analyze_content_gaps(brand_df)
+    gaps = analyze_content_gaps(brand_df, brand_profile=profile)
 
     c1, c2 = st.columns([1.2, 1])
     with c1:
@@ -1456,26 +1494,47 @@ def render_gap_analysis(
             alt=f"{brand_name} content coverage across marketing funnel stages",
         )
     with c2:
+        unexplored = gaps.get("unexplored_topics", [])
+        underperf_formats = gaps.get("underperforming_formats", [])
+        underperf_labels = [
+            f"{u['content_format']} ({u['avg_engagement_rate']}% ER)"
+            for u in underperf_formats
+        ]
         st.markdown(
             f"""
             <div class="cm-card">
-                <h4>Coverage Gaps Detected</h4>
+                <h4>Coverage &amp; Performance Gaps Detected</h4>
+                <div class="cm-field-label">Unexplored Topics</div>
+                <div class="cm-field-body">{_esc(', '.join(unexplored) or 'All core topics explored')}</div>
+                <div class="cm-field-label">Underperforming Formats (Below Brand Avg ER)</div>
+                <div class="cm-field-body">{_esc(', '.join(underperf_labels) or 'No underperforming formats detected')}</div>
                 <div class="cm-field-label">Missing Platforms</div>
                 <div class="cm-field-body">{_esc(', '.join(gaps['missing_channels']) or 'All core platforms covered')}</div>
                 <div class="cm-field-label">Missing Formats</div>
                 <div class="cm-field-body">{_esc(', '.join(gaps['missing_formats']) or 'All core formats covered')}</div>
-                <div class="cm-field-label">Missing Funnel Stages</div>
-                <div class="cm-field-body">{_esc(', '.join(gaps['missing_funnel_stages']) or 'All funnel stages covered')}</div>
-                <div class="cm-field-label">Underrepresented Stages (&lt;15%)</div>
-                <div class="cm-field-body">{_esc(', '.join(gaps['underrepresented_funnel_stages']) or 'Balanced')}</div>
+                <div class="cm-field-label">Missing / Underrepresented Funnel Stages</div>
+                <div class="cm-field-body">{_esc(', '.join(gaps['missing_funnel_stages'] or gaps['underrepresented_funnel_stages']) or 'Balanced across funnel stages')}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
+        if gaps.get("new_opportunities"):
+            with st.expander("New Content Opportunities", expanded=True):
+                for opp in gaps["new_opportunities"]:
+                    st.markdown(f"- {opp}")
         if gaps["high_opportunity_areas"]:
-            with st.expander("High-Opportunity Signals", expanded=True):
+            with st.expander("High-Opportunity Signals", expanded=False):
                 for signal in gaps["high_opportunity_areas"]:
                     st.markdown(f"- {signal}")
+
+    if gaps.get("underperforming_formats"):
+        st.markdown("### Underperforming Formats Breakdown")
+        st.dataframe(
+            pd.DataFrame(gaps["underperforming_formats"]),
+            hide_index=True,
+            width="stretch",
+            alt=f"Underperforming content formats below average engagement rate for {brand_name}",
+        )
 
     m1, m2 = st.columns(2)
     with m1:
@@ -1549,8 +1608,13 @@ def render_memory_explorer(brand_name: str, memory: HindsightMemoryManager) -> N
         st.warning("HINDSIGHT_API_KEY is not configured. Add your key in Settings or .env to query live memories.")
         return
 
-    tab_browse, tab_recall, tab_reflect = st.tabs(
-        ["Stored Memory Units (list_memories)", "Semantic Recall (recall)", "Reflect Synthesis (reflect)"]
+    tab_browse, tab_recall, tab_reflect, tab_influence = st.tabs(
+        [
+            "Stored Memory Units (list_memories)",
+            "Semantic Recall (recall)",
+            "Reflect Synthesis (reflect)",
+            "How Memory Influences Recommendations",
+        ]
     )
 
     with tab_browse:
@@ -1660,6 +1724,97 @@ def render_memory_explorer(brand_name: str, memory: HindsightMemoryManager) -> N
                     with st.expander(f"Evidence Facts Used ({len(facts)})"):
                         for f in facts:
                             st.markdown(f"- **[{f.get('type', 'fact')}]** {f.get('text', '')}")
+
+    with tab_influence:
+        st.markdown("### How Hindsight Memory Influences Strategy Recommendations")
+        st.caption(
+            "Trace the learning loop from retained brand profile, campaign history, and feedback "
+            "to `recall()` + `reflect()` context and final recommendation outputs."
+        )
+
+        last_strat = st.session_state.get("last_strategy_result")
+        last_cmp = st.session_state.get("last_comparison", {}).get("with_memory")
+        active_strat = last_strat if (last_strat and last_strat.get("use_memory")) else last_cmp
+
+        if active_strat and active_strat.get("ok"):
+            mem_ctx = active_strat.get("memory_context", {})
+            recalled_items = mem_ctx.get("recalled_memories", [])
+            reflection_txt = mem_ctx.get("reflection_text", "")
+            structured = active_strat.get("structured") or {}
+            ideas = structured.get("ideas") or []
+
+            m1, m2, m3 = st.columns(3)
+            _render_kpi_card(m1, "Recalled Memories", f"{len(recalled_items)}", "Retrieved via Hindsight recall()")
+            _render_kpi_card(m2, "Reflection Facts", f"{len(mem_ctx.get('reflection_facts', []))}", "Synthesized via reflect()")
+            _render_kpi_card(m3, "Grounded Ideas", f"{len(ideas)}", "Directly citing memory evidence")
+
+            st.markdown("#### 1. Synthesized Memory Guidance (`reflect`)")
+            st.info(reflection_txt or "No reflection text returned for the latest run.")
+
+            if ideas:
+                st.markdown("#### 2. Evidence Mapping Per Recommendation")
+                trace_rows = [
+                    {
+                        "Recommendation": idea.get("suggested_topic", ""),
+                        "Platform": idea.get("platform", ""),
+                        "Format": idea.get("content_format", ""),
+                        "Hindsight Evidence Applied": idea.get("historical_evidence", ""),
+                    }
+                    for idea in ideas
+                ]
+                st.dataframe(
+                    pd.DataFrame(trace_rows),
+                    hide_index=True,
+                    width="stretch",
+                    alt="Mapping from Hindsight memories to generated content recommendations",
+                )
+
+            if structured.get("strategies_to_avoid") or structured.get("repetition_guardrails"):
+                st.markdown("#### 3. Avoided Tactics & Repetition Guardrails Shaped by Memory")
+                for item in [
+                    *(structured.get("strategies_to_avoid") or []),
+                    *(structured.get("repetition_guardrails") or []),
+                ]:
+                    st.markdown(f"- {item}")
+        else:
+            st.info(
+                "Generate a strategy on **Generate Strategy** (with Memory ON) or run **Memory Comparison** "
+                "to inspect its full memory-to-recommendation trace here, or run a live influence preview below."
+            )
+
+        if st.button("Preview Live Memory Influence for Next Campaign", type="primary", key="explorer_influence_preview"):
+            with st.spinner("Running recall() + reflect() to preview strategic influence..."):
+                rec_preview = memory.recall_memories(
+                    brand_name=brand_name,
+                    query=f"Top performing formats, audience feedback, and low-performing posts to avoid for {brand_name}",
+                    budget="mid",
+                )
+                ref_preview = memory.reflect_on_brand(
+                    brand_name=brand_name,
+                    query=(
+                        f"How should {brand_name}'s past campaign metrics and feedback steer "
+                        "format choice, topics to avoid, and brand voice in the next 7-day plan?"
+                    ),
+                )
+            st.session_state["explorer_influence_preview_res"] = {
+                "bank_id": brand_to_bank_id(brand_name),
+                "recall": rec_preview,
+                "reflect": ref_preview,
+            }
+
+        prev = st.session_state.get("explorer_influence_preview_res")
+        if prev and prev.get("bank_id") == brand_to_bank_id(brand_name):
+            ref_p = prev["reflect"]
+            rec_p = prev["recall"]
+            if ref_p.get("ok"):
+                st.markdown("#### Live Reflect Influence Summary")
+                st.markdown(ref_p.get("text", ""))
+            elif ref_p.get("error"):
+                st.error(ref_p["error"])
+            if rec_p.get("ok") and rec_p.get("results"):
+                st.markdown("#### Top Recalled Memories Shaping Future Prompts")
+                for r in rec_p["results"][:6]:
+                    st.markdown(f"- **[{r.get('type', 'fact')}]** {r.get('text', '')}")
 
 
 def render_feedback(brand_name: str, memory: HindsightMemoryManager) -> None:

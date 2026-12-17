@@ -120,10 +120,20 @@ def test_groq_error_and_timeout_handling(mock_groq_cls):
 
 
 def test_strategy_json_fenced_and_invalid_fallback():
-    fenced = '```json\n{"strategy_summary":"Test","ideas":[{"suggested_topic":"A","content_format":"Video","platform":"YouTube","suggested_hook":"H","reason":"R","historical_evidence":"E"}]}\n```'
+    fenced = (
+        '```json\n{"strategy_summary":"Test",'
+        '"recommended_formats":["Tutorial Video"],'
+        '"repetition_guardrails":["Avoid repeating Asyncio intro"],'
+        '"ideas":[{"suggested_topic":"A","content_format":"Video","platform":"YouTube","suggested_hook":"H","reason":"R","historical_evidence":"E"}],'
+        '"seven_day_plan":[{"day":"Day 1","platform":"YouTube","content_format":"Tutorial Video","topic":"RAG","title":"Build RAG","hook":"Hook","funnel_stage":"Consideration","rationale":"Top format"}]}\n```'
+    )
     parsed = _parse_strategy_json(fenced, use_memory=True)
     assert parsed is not None
     assert parsed["ideas"][0]["suggested_topic"] == "A"
+    assert parsed["recommended_formats"] == ["Tutorial Video"]
+    assert parsed["repetition_guardrails"] == ["Avoid repeating Asyncio intro"]
+    assert len(parsed["seven_day_plan"]) == 1
+    assert parsed["seven_day_plan"][0]["day"] == "Day 1"
     assert _parse_strategy_json("Plain markdown response", use_memory=True) is None
 
 

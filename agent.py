@@ -90,12 +90,42 @@ def _parse_strategy_json(raw_text: str, use_memory: bool) -> dict[str, Any] | No
     if not isinstance(raw_avoid, list):
         raw_avoid = [str(raw_avoid)]
 
+    raw_formats = parsed.get("recommended_formats") or []
+    if not isinstance(raw_formats, list):
+        raw_formats = [str(raw_formats)]
+
+    raw_rep = parsed.get("repetition_guardrails") or [] if use_memory else []
+    if not isinstance(raw_rep, list):
+        raw_rep = [str(raw_rep)]
+
+    raw_plan = parsed.get("seven_day_plan") or []
+    normalized_plan: list[dict[str, str]] = []
+    if isinstance(raw_plan, list):
+        for idx, item in enumerate(raw_plan, start=1):
+            if not isinstance(item, dict):
+                continue
+            normalized_plan.append(
+                {
+                    "day": str(item.get("day") or f"Day {idx}").strip(),
+                    "platform": str(item.get("platform", "")).strip(),
+                    "content_format": str(item.get("content_format", "")).strip(),
+                    "topic": str(item.get("topic", "")).strip(),
+                    "title": str(item.get("title", "")).strip(),
+                    "hook": str(item.get("hook", "")).strip(),
+                    "funnel_stage": str(item.get("funnel_stage", "")).strip(),
+                    "rationale": str(item.get("rationale", "")).strip(),
+                }
+            )
+
     return {
         "strategy_summary": str(parsed.get("strategy_summary", "")).strip(),
         "guardrails": [str(g).strip() for g in guardrails if str(g).strip()],
+        "recommended_formats": [str(f).strip() for f in raw_formats if str(f).strip()],
+        "repetition_guardrails": [str(r).strip() for r in raw_rep if str(r).strip()],
         "content_gaps": [str(g).strip() for g in raw_gaps if str(g).strip()],
         "strategies_to_avoid": [str(a).strip() for a in raw_avoid if str(a).strip()],
         "ideas": normalized_ideas,
+        "seven_day_plan": normalized_plan,
     }
 
 
@@ -104,6 +134,12 @@ def _structured_to_markdown(structured: dict[str, Any]) -> str:
     parts: list[str] = []
     if structured.get("strategy_summary"):
         parts.append(f"### Strategic Direction\n{structured['strategy_summary']}")
+
+    if structured.get("recommended_formats"):
+        parts.append(
+            "### Recommended High-Performing Formats\n"
+            + "\n".join(f"- {fmt}" for fmt in structured["recommended_formats"])
+        )
 
     ideas = structured.get("ideas") or []
     if ideas:
@@ -116,6 +152,21 @@ def _structured_to_markdown(structured: dict[str, Any]) -> str:
                 f"- **Reason for Recommendation:** {idea.get('reason', '')}\n"
                 f"- **Relevant Historical Evidence:** {idea.get('historical_evidence', '')}"
             )
+
+    seven_day = structured.get("seven_day_plan") or []
+    if seven_day:
+        parts.append("### Seven-Day Content Plan")
+        for day_item in seven_day:
+            parts.append(
+                f"- **{day_item.get('day', '')}** ({day_item.get('platform', '')} · {day_item.get('content_format', '')} · {day_item.get('funnel_stage', '')}): "
+                f"**{day_item.get('title', '')}** — {day_item.get('hook', '')}"
+            )
+
+    if structured.get("repetition_guardrails"):
+        parts.append(
+            "### Repetition Guardrails\n"
+            + "\n".join(f"- {r}" for r in structured["repetition_guardrails"])
+        )
 
     if structured.get("content_gaps"):
         parts.append("### Content Gaps\n" + "\n".join(f"- {g}" for g in structured["content_gaps"]))
@@ -274,8 +325,9 @@ class ContentStrategyAgent:
         use_memory: bool = True,
         target_audience: str = "",
         num_ideas: int = 3,
+        include_seven_day_plan: bool = True,
     ) -> dict[str, Any]:
-        """Generate a personalized content strategy with structured idea cards."""
+        """Generate a personalized content strategy with structured idea cards and optional 7-day plan."""
         brand_name = str(brand_profile.get("brand_name", "Brand"))
         idea_count = max(1, min(int(num_ideas), 6))
         audience_label = target_audience.strip() or (
@@ -290,10 +342,34 @@ class ContentStrategyAgent:
             "error": "",
         }
 
+        seven_day_schema_block = (
+            '  "seven_day_plan": [\n'
+            "    {\n"
+            '      "day": "Day 1",\n'
+            f'      "platform": "{target_channel}",\n'
+            '      "content_format": "High-performing format",\n'
+            '      "topic": "Specific non-repetitive topic",\n'
+            '      "title": "Working title for the post",\n'
+            '      "hook": "Opening hook",\n'
+            f'      "funnel_stage": "{funnel_stage}",\n'
+            '      "rationale": "How this builds on the 7-day arc and historical winners"\n'
+            "    }\n"
+            "  ]\n"
+            if include_seven_day_plan
+            else '  "seven_day_plan": []\n'
+        )
+        seven_day_instruction = (
+            "Include exactly 7 sequential entries (Day 1 through Day 7) in `seven_day_plan` with varied topics and no unnecessary repetition."
+            if include_seven_day_plan
+            else "Leave `seven_day_plan` as an empty array []."
+        )
+
         json_schema_instructions = (
-            f"Return valid JSON only with this exact structure and {idea_count} items in `ideas`:\n"
+            f"Return valid JSON only with this exact structure and {idea_count} items in `ideas`. {seven_day_instruction}\n"
             "{\n"
             '  "strategy_summary": "2-3 sentence strategic direction",\n'
+            '  "recommended_formats": ["Top format 1 with why it wins", "Top format 2"],\n'
+            '  "repetition_guardrails": ["Recent topic/angle to avoid repeating 1", "Recent angle 2"],\n'
             '  "guardrails": ["guardrail or KPI 1", "guardrail or KPI 2"],\n'
             '  "content_gaps": ["content gap 1 from historical data", "content gap 2"],\n'
             '  "strategies_to_avoid": ["unsuccessful past tactic 1 to avoid", "unsuccessful tactic 2"],\n'
@@ -306,7 +382,8 @@ class ContentStrategyAgent:
             '      "reason": "Why this fits the campaign goal and audience",\n'
             '      "historical_evidence": "Specific past campaign metric, feedback, or Hindsight fact (or None if Memory OFF)"\n'
             "    }\n"
-            "  ]\n"
+            "  ],\n"
+            f"{seven_day_schema_block}"
             "}"
         )
 
@@ -314,12 +391,12 @@ class ContentStrategyAgent:
             recall_query = (
                 f"Content strategy for {brand_name} on {target_channel} ({funnel_stage} stage) "
                 f"targeting {audience_label}: {campaign_goal}. Past performance, brand voice, "
-                "content gaps, unsuccessful posts, and feedback."
+                "content gaps, unsuccessful posts, recent titles to avoid repeating, and feedback."
             )
             reflect_query = (
                 f"Based on what we remember about {brand_name}'s brand voice, audience reactions, "
-                f"winning and unsuccessful campaigns, content gaps, and team feedback, what content angles, "
-                f"formats, and strategies to avoid should guide a {funnel_stage} campaign on {target_channel} "
+                f"winning and unsuccessful campaigns, content gaps, recent posts, and team feedback, what content angles, "
+                f"high-performing formats, repetition guardrails, and strategies to avoid should guide a {funnel_stage} campaign on {target_channel} "
                 f"targeting {audience_label} for goal: {campaign_goal}?"
             )
             memory_context = self._gather_hindsight_context(
@@ -337,8 +414,9 @@ class ContentStrategyAgent:
             system_prompt = (
                 "You are ContentMind AI, a senior content strategist with persistent memory.\n"
                 "Ground every recommendation in the brand's Hindsight memories, synthesized reflection, "
-                "brand voice rules, and campaign analytics. Cite ONLY real observed metrics or facts from context—"
-                "never invent improvement percentages. Populate `content_gaps` and `strategies_to_avoid` from history. Output strict JSON."
+                "brand voice rules, and campaign analytics. Recommend high-performing formats, avoid unnecessary repetition "
+                "of recent titles/topics, and cite ONLY real observed metrics or facts from context—"
+                "never invent improvement percentages. Populate `content_gaps`, `strategies_to_avoid`, and `repetition_guardrails` from history. Output strict JSON."
             )
             user_prompt = (
                 f"=== CAMPAIGN BRIEF ===\n"
@@ -372,7 +450,7 @@ class ContentStrategyAgent:
                 f"- Number of Content Ideas: {idea_count}\n"
                 f"- Additional Notes: {additional_notes or 'None'}\n\n"
                 f"Set `historical_evidence` to \"None (Memory OFF — stateless mode)\" for every idea, "
-                f"and set `content_gaps` and `strategies_to_avoid` to empty arrays [].\n\n"
+                f"and set `content_gaps`, `strategies_to_avoid`, and `repetition_guardrails` to empty arrays [].\n\n"
                 f"{json_schema_instructions}"
             )
 
@@ -380,7 +458,7 @@ class ContentStrategyAgent:
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             temperature=0.5,
-            max_tokens=2000,
+            max_tokens=3200 if include_seven_day_plan else 2000,
             json_mode=True,
         )
         raw_content = llm_res.get("content", "")
@@ -395,7 +473,7 @@ class ContentStrategyAgent:
             "model": llm_res.get("model", self.model),
             "use_memory": use_memory,
             "memory_context": memory_context,
-            "computed_gaps": analyze_content_gaps(brand_df) if use_memory else None,
+            "computed_gaps": analyze_content_gaps(brand_df, brand_profile=brand_profile) if use_memory else None,
         }
 
     def compare_memory_on_off(
@@ -420,6 +498,7 @@ class ContentStrategyAgent:
             use_memory=True,
             target_audience=target_audience,
             num_ideas=num_ideas,
+            include_seven_day_plan=False,
         )
         without_memory = self.generate_strategy(
             brand_profile=brand_profile,
@@ -431,6 +510,7 @@ class ContentStrategyAgent:
             use_memory=False,
             target_audience=target_audience,
             num_ideas=num_ideas,
+            include_seven_day_plan=False,
         )
         return {
             "with_memory": with_memory,
@@ -445,7 +525,7 @@ class ContentStrategyAgent:
     ) -> dict[str, Any]:
         """Generate prioritized content gap recommendations using analytics + Hindsight."""
         brand_name = str(brand_profile.get("brand_name", "Brand"))
-        gaps = analyze_content_gaps(brand_df)
+        gaps = analyze_content_gaps(brand_df, brand_profile=brand_profile)
         analytics_summary = build_analytics_context_summary(brand_df)
 
         memory_context: dict[str, Any] = {
@@ -466,26 +546,39 @@ class ContentStrategyAgent:
                 ),
             )
 
+        underperf_formats_str = (
+            ", ".join(
+                f"{u['content_format']} ({u['avg_engagement_rate']}% ER across {u['posts']} posts)"
+                for u in gaps.get("underperforming_formats", [])
+            )
+            or "None"
+        )
+
         system_prompt = (
-            "You are ContentMind AI's Content Gap Strategist. Analyze quantitative coverage gaps "
-            "and qualitative Hindsight memory to recommend the highest-ROI content pieces to create next."
+            "You are ContentMind AI's Content Gap Strategist. Analyze quantitative coverage gaps, "
+            "unexplored topics, underperforming formats, and qualitative Hindsight memory to recommend "
+            "the highest-ROI content pieces to create next."
         )
         user_prompt = (
             f"Brand: {brand_name}\n"
             f"Primary Goal: {brand_profile.get('primary_goal', '')}\n\n"
             f"=== GAP ANALYSIS DATA ===\n"
+            f"- Unexplored Topics: {', '.join(gaps.get('unexplored_topics', [])) or 'None'}\n"
+            f"- Low-Coverage Topics: {', '.join(gaps.get('low_coverage_topics', [])) or 'None'}\n"
+            f"- Underperforming Formats: {underperf_formats_str}\n"
             f"- Missing Channels: {', '.join(gaps['missing_channels']) or 'None'}\n"
             f"- Missing Formats: {', '.join(gaps['missing_formats']) or 'None'}\n"
             f"- Missing Funnel Stages: {', '.join(gaps['missing_funnel_stages']) or 'None'}\n"
             f"- Underrepresented Funnel Stages: {', '.join(gaps['underrepresented_funnel_stages']) or 'None'}\n"
+            f"- Opportunity Signals: {chr(10).join(gaps.get('new_opportunities', [])) or 'None'}\n"
             f"- High-Opportunity Signals: {chr(10).join(gaps['high_opportunity_areas']) or 'None'}\n\n"
             f"=== ANALYTICS SUMMARY ===\n{analytics_summary}\n\n"
             f"=== HINDSIGHT REFLECTION ===\n{memory_context.get('reflection_text') or 'Not available'}\n\n"
             f"=== HINDSIGHT RECALLED MEMORIES ===\n{memory_context.get('recall_prompt_context') or 'Not available'}\n\n"
             f"Recommend:\n"
-            f"1. **Top 3 High-Priority Gaps to Close** (with rationale tied to metrics & memory)\n"
+            f"1. **Top 3 High-Priority Gaps to Close** (unexplored topics & funnel gaps tied to metrics & memory)\n"
             f"2. **4 Ready-to-Produce Content Briefs** filling those gaps (Title, Channel, Format, Funnel Stage, Hook)\n"
-            f"3. **What to Deprioritize** based on past low-performing patterns"
+            f"3. **Underperforming Formats to Deprioritize or Rework** based on past low-performing patterns"
         )
 
         llm_res = self._call_groq(system_prompt=system_prompt, user_prompt=user_prompt)
