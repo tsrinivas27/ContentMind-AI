@@ -23,6 +23,7 @@ from memory import (
     HindsightMemoryManager,
     _parse_timeout,
     format_brand_profile_memory,
+    is_placeholder_key,
     sanitize_error_message,
 )
 
@@ -155,8 +156,8 @@ class ContentStrategyAgent:
         self.memory_manager = memory_manager or HindsightMemoryManager()
 
     def is_configured(self) -> bool:
-        """Return True if a Groq API key is available."""
-        return bool(self.groq_api_key)
+        """Return True if a non-placeholder Groq API key is available."""
+        return not is_placeholder_key(self.groq_api_key)
 
     def _format_groq_exception(self, exc: Exception) -> str:
         """Convert Groq SDK exceptions into safe, user-friendly error messages."""

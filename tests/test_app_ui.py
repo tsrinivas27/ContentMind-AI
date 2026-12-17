@@ -4,8 +4,6 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-import app as app_module
-
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 
 NAV_PAGES = [
@@ -60,7 +58,10 @@ def test_content_history_regex_search_does_not_crash():
 
 
 def test_brand_profile_creation_and_empty_validation(tmp_path, monkeypatch):
-    monkeypatch.setattr(app_module, "BRANDS_JSON_PATH", tmp_path / "local_brands.json")
+    monkeypatch.setenv("CONTENTMIND_BRANDS_JSON", str(tmp_path / "local_brands.json"))
+    monkeypatch.setenv("CONTENTMIND_CUSTOM_CSV", str(tmp_path / "custom_content.csv"))
+    monkeypatch.setenv("HINDSIGHT_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
 
     at = AppTest.from_file(APP_PATH, default_timeout=20)
     at.run()
@@ -74,7 +75,7 @@ def test_brand_profile_creation_and_empty_validation(tmp_path, monkeypatch):
     assert not at.exception
     assert len(at.error) >= 1
 
-    # Valid brand name creates isolated brand profile
+    # Valid brand name creates isolated brand profile and preserves flash notice across rerun
     new_name_input = [t for t in at.text_input if t.label == "New Brand Name"][0]
     new_name_input.set_value("QuantumDev Labs")
     create_btn = [b for b in at.button if b.label == "Create Brand & Memory Bank"][0]
@@ -82,6 +83,30 @@ def test_brand_profile_creation_and_empty_validation(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     assert at.session_state["selected_brand"] == "QuantumDev Labs"
+    assert len(at.success) >= 1
+
+
+def test_content_history_log_persists_with_flash_message(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONTENTMIND_BRANDS_JSON", str(tmp_path / "local_brands.json"))
+    custom_csv = tmp_path / "custom_content.csv"
+    monkeypatch.setenv("CONTENTMIND_CUSTOM_CSV", str(custom_csv))
+    monkeypatch.setenv("HINDSIGHT_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+
+    at = AppTest.from_file(APP_PATH, default_timeout=20)
+    at.run()
+    at.sidebar.radio[0].set_value("Content History")
+    at.run()
+
+    title_input = [t for t in at.text_input if t.label == "Content Title"][0]
+    title_input.set_value("AsyncIO Deep Dive")
+    save_btn = [b for b in at.button if b.label == "Save Content Record"][0]
+    save_btn.click()
+    at.run()
+
+    assert not at.exception
+    assert custom_csv.exists()
+    assert len(at.success) >= 1
 
 
 def test_memory_comparison_new_session_clears_temporary_ui_state():

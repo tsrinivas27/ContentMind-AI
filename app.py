@@ -47,6 +47,40 @@ SAMPLE_CSV_PATH = BASE_DIR / "data" / "sample_content.csv"
 CUSTOM_CSV_PATH = BASE_DIR / "data" / "custom_content.csv"
 BRANDS_JSON_PATH = BASE_DIR / "data" / "local_brands.json"
 
+
+def _brands_json_path() -> Path:
+    override = os.getenv("CONTENTMIND_BRANDS_JSON", "").strip()
+    return Path(override) if override else BRANDS_JSON_PATH
+
+
+def _custom_csv_path() -> Path:
+    override = os.getenv("CONTENTMIND_CUSTOM_CSV", "").strip()
+    return Path(override) if override else CUSTOM_CSV_PATH
+
+
+def _set_flash(level: str, message: str) -> None:
+    """Persist a status banner across an immediate st.rerun()."""
+    st.session_state["flash_message"] = {"level": level, "message": message}
+
+
+def _render_flash() -> None:
+    """Render and clear any pending flash notification."""
+    flash = st.session_state.pop("flash_message", None)
+    if not isinstance(flash, dict):
+        return
+    level = flash.get("level", "info")
+    message = flash.get("message", "")
+    if not message:
+        return
+    if level == "success":
+        st.success(message)
+    elif level == "warning":
+        st.warning(message)
+    elif level == "error":
+        st.error(message)
+    else:
+        st.info(message)
+
 load_dotenv(BASE_DIR / ".env")
 
 CAMPAIGN_GOAL_PRESETS = [
@@ -547,15 +581,31 @@ def render_dashboard(
     else:
         r1c1, r1c2 = st.columns(2)
         with r1c1:
-            st.plotly_chart(plot_engagement_over_time(brand_df), width="stretch")
+            st.plotly_chart(
+                plot_engagement_over_time(brand_df),
+                width="stretch",
+                alt=f"{brand_name} engagement rate trends over time across platforms",
+            )
         with r1c2:
-            st.plotly_chart(plot_channel_performance(brand_df), width="stretch")
+            st.plotly_chart(
+                plot_channel_performance(brand_df),
+                width="stretch",
+                alt=f"{brand_name} average engagement rate and conversions by platform",
+            )
 
         r2c1, r2c2 = st.columns(2)
         with r2c1:
-            st.plotly_chart(plot_format_performance(brand_df), width="stretch")
+            st.plotly_chart(
+                plot_format_performance(brand_df),
+                width="stretch",
+                alt=f"{brand_name} average engagement rate and CTR by content format",
+            )
         with r2c2:
-            st.plotly_chart(plot_topic_performance(brand_df), width="stretch")
+            st.plotly_chart(
+                plot_topic_performance(brand_df),
+                width="stretch",
+                alt=f"{brand_name} top performing content topics ranked by engagement rate",
+            )
 
     st.markdown("### Recent Published Campaigns")
     if not brand_df.empty:
@@ -577,6 +627,7 @@ def render_dashboard(
             ],
             hide_index=True,
             width="stretch",
+            alt=f"Recent published campaigns for {brand_name} with engagement rates",
         )
 
 
@@ -627,15 +678,15 @@ def render_brand_profile(
                     "avoid_guidelines": avoid_guidelines.strip(),
                     "primary_goal": primary_goal.strip(),
                 }
-                save_brand_profile(BRANDS_JSON_PATH, updated)
+                save_brand_profile(_brands_json_path(), updated)
                 if memory.is_configured():
                     res = memory.retain_brand_profile(updated)
                     if res.get("ok"):
-                        st.success(f"Saved locally and retained in Hindsight bank `{res.get('bank_id')}`.")
+                        _set_flash("success", f"Saved locally and retained in Hindsight bank `{res.get('bank_id')}`.")
                     else:
-                        st.warning(f"Saved locally, but Hindsight sync failed: {res.get('error')}")
+                        _set_flash("warning", f"Saved locally, but Hindsight sync failed: {res.get('error')}")
                 else:
-                    st.success("Saved locally! Configure HINDSIGHT_API_KEY in Settings to sync to Hindsight Cloud.")
+                    _set_flash("success", "Saved locally! Configure HINDSIGHT_API_KEY in Settings to sync to Hindsight Cloud.")
                 st.rerun()
 
     with col_new:
@@ -662,16 +713,16 @@ def render_brand_profile(
                         "avoid_guidelines": "",
                         "primary_goal": new_goal.strip(),
                     }
-                    save_brand_profile(BRANDS_JSON_PATH, new_profile)
+                    save_brand_profile(_brands_json_path(), new_profile)
                     st.session_state["selected_brand"] = new_name.strip()
                     if memory.is_configured():
                         res = memory.retain_brand_profile(new_profile)
                         if res.get("ok"):
-                            st.success(f"Created `{new_name}` with bank `{res.get('bank_id')}`.")
+                            _set_flash("success", f"Created `{new_name}` with bank `{res.get('bank_id')}`.")
                         else:
-                            st.warning(f"Created locally; Hindsight sync error: {res.get('error')}")
+                            _set_flash("warning", f"Created locally; Hindsight sync error: {res.get('error')}")
                     else:
-                        st.success(f"Created brand `{new_name}` locally!")
+                        _set_flash("success", f"Created brand `{new_name}` locally!")
                     st.rerun()
 
 
@@ -709,7 +760,12 @@ def render_content_history(
 
         display_df = filtered.sort_values("publish_date", ascending=False).copy()
         display_df["publish_date"] = display_df["publish_date"].dt.strftime("%Y-%m-%d")
-        st.dataframe(display_df, hide_index=True, width="stretch")
+        st.dataframe(
+            display_df,
+            hide_index=True,
+            width="stretch",
+            alt=f"Filtered published content history for {brand_name}",
+        )
     else:
         st.info("No published content logged for this brand yet.")
 
@@ -723,7 +779,7 @@ def render_content_history(
                 if demo_df.empty:
                     st.warning("No synthetic demo records found for this brand.")
                 else:
-                    profiles = load_brand_profiles(BRANDS_JSON_PATH)
+                    profiles = load_brand_profiles(_brands_json_path())
                     with st.spinner("Importing synthetic demo records without creating duplicates..."):
                         res = memory.load_demo_data_to_hindsight(brand_name, profiles[brand_name], demo_df)
                     if res.get("ok"):
@@ -786,7 +842,7 @@ def render_content_history(
                 st.error("Please enter a content title.")
             else:
                 saved_row = append_content_record(
-                    CUSTOM_CSV_PATH,
+                    _custom_csv_path(),
                     {
                         "brand_name": brand_name,
                         "publish_date": pub_date.strftime("%Y-%m-%d"),
@@ -810,15 +866,18 @@ def render_content_history(
                 if retain_now and memory.is_configured():
                     m_res = memory.retain_content_item(brand_name, saved_row)
                     updated_brand_df = filter_by_brand(
-                        load_content_data(SAMPLE_CSV_PATH, CUSTOM_CSV_PATH), brand_name
+                        load_content_data(SAMPLE_CSV_PATH, _custom_csv_path()), brand_name
                     )
                     memory.retain_campaign_performance(brand_name, updated_brand_df)
                     if m_res.get("ok"):
-                        st.success(f"Saved `{saved_row['content_id']}` and retained into Hindsight `{m_res.get('bank_id')}`!")
+                        _set_flash(
+                            "success",
+                            f"Saved `{saved_row['content_id']}` and retained into Hindsight `{m_res.get('bank_id')}`!",
+                        )
                     else:
-                        st.warning(f"Saved locally, but Hindsight retain failed: {m_res.get('error')}")
+                        _set_flash("warning", f"Saved locally, but Hindsight retain failed: {m_res.get('error')}")
                 else:
-                    st.success(f"Saved `{saved_row['content_id']}` locally!")
+                    _set_flash("success", f"Saved `{saved_row['content_id']}` locally!")
                 st.rerun()
 
 
@@ -834,25 +893,55 @@ def render_performance_analytics(brand_name: str, brand_df: pd.DataFrame) -> Non
 
     c1, c2 = st.columns(2)
     with c1:
-        st.plotly_chart(plot_format_performance(brand_df), width="stretch")
+        st.plotly_chart(
+            plot_format_performance(brand_df),
+            width="stretch",
+            alt=f"{brand_name} performance by content format",
+        )
     with c2:
-        st.plotly_chart(plot_engagement_over_time(brand_df), width="stretch")
+        st.plotly_chart(
+            plot_engagement_over_time(brand_df),
+            width="stretch",
+            alt=f"{brand_name} engagement rate over time by platform",
+        )
 
     c3, c4 = st.columns(2)
     with c3:
-        st.plotly_chart(plot_topic_performance(brand_df), width="stretch")
+        st.plotly_chart(
+            plot_topic_performance(brand_df),
+            width="stretch",
+            alt=f"{brand_name} top performing topics by engagement rate and conversions",
+        )
     with c4:
-        st.plotly_chart(plot_channel_performance(brand_df), width="stretch")
+        st.plotly_chart(
+            plot_channel_performance(brand_df),
+            width="stretch",
+            alt=f"{brand_name} platform comparison of engagement rate and conversions",
+        )
 
-    st.plotly_chart(plot_topic_channel_heatmap(brand_df), width="stretch")
+    st.plotly_chart(
+        plot_topic_channel_heatmap(brand_df),
+        width="stretch",
+        alt=f"{brand_name} topic versus platform engagement rate heatmap",
+    )
 
     t1, t2 = st.columns(2)
     with t1:
         st.markdown("### Top Performing Content")
-        st.dataframe(perf["top_posts"], hide_index=True, width="stretch")
+        st.dataframe(
+            perf["top_posts"],
+            hide_index=True,
+            width="stretch",
+            alt=f"Top performing posts for {brand_name}",
+        )
     with t2:
         st.markdown("### Underperforming Content")
-        st.dataframe(perf["underperforming_posts"], hide_index=True, width="stretch")
+        st.dataframe(
+            perf["underperforming_posts"],
+            hide_index=True,
+            width="stretch",
+            alt=f"Underperforming posts for {brand_name}",
+        )
 
 
 def _render_strategy_result(result: dict[str, Any], show_memory_evidence: bool = True) -> None:
@@ -934,6 +1023,7 @@ def clear_temporary_ui_state() -> None:
         "last_comparison",
         "last_strategy_result",
         "last_strategy_meta",
+        "last_gap_result",
         "explorer_list_result",
         "explorer_recall_result",
         "explorer_reflect_result",
@@ -1360,7 +1450,11 @@ def render_gap_analysis(
 
     c1, c2 = st.columns([1.2, 1])
     with c1:
-        st.plotly_chart(plot_funnel_coverage(brand_df), width="stretch")
+        st.plotly_chart(
+            plot_funnel_coverage(brand_df),
+            width="stretch",
+            alt=f"{brand_name} content coverage across marketing funnel stages",
+        )
     with c2:
         st.markdown(
             f"""
@@ -1387,11 +1481,20 @@ def render_gap_analysis(
     with m1:
         st.markdown("### Topic Distribution")
         if not gaps["topic_distribution"].empty:
-            st.dataframe(gaps["topic_distribution"], hide_index=True, width="stretch")
+            st.dataframe(
+                gaps["topic_distribution"],
+                hide_index=True,
+                width="stretch",
+                alt=f"Topic distribution and engagement metrics for {brand_name}",
+            )
     with m2:
         st.markdown("### Funnel Stage x Format Matrix")
         if not gaps["funnel_format_matrix"].empty:
-            st.dataframe(gaps["funnel_format_matrix"], width="stretch")
+            st.dataframe(
+                gaps["funnel_format_matrix"],
+                width="stretch",
+                alt=f"Funnel stage by content format matrix for {brand_name}",
+            )
 
     st.divider()
     if st.button("Generate AI Gap-Closing Content Plan (Groq + Hindsight)", type="primary"):
@@ -1400,12 +1503,16 @@ def render_gap_analysis(
         else:
             with st.spinner("Analyzing coverage gaps with Hindsight memory and Groq..."):
                 gap_res = agent.generate_gap_recommendations(profile, brand_df, use_memory=True)
-            if gap_res.get("ok"):
-                st.markdown(gap_res["content"])
-                if gap_res.get("memory_context", {}).get("error"):
-                    st.warning(f"Hindsight notice: {gap_res['memory_context']['error']}")
-            else:
-                st.error(gap_res.get("error", "Gap analysis failed."))
+            st.session_state["last_gap_result"] = gap_res
+
+    gap_res = st.session_state.get("last_gap_result")
+    if gap_res:
+        if gap_res.get("ok"):
+            st.markdown(gap_res["content"])
+            if gap_res.get("memory_context", {}).get("error"):
+                st.warning(f"Hindsight notice: {gap_res['memory_context']['error']}")
+        else:
+            st.error(gap_res.get("error", "Gap analysis failed."))
 
 
 def render_memory_explorer(brand_name: str, memory: HindsightMemoryManager) -> None:
@@ -1679,7 +1786,7 @@ def render_settings(
                 if g_key.strip():
                     st.session_state["override_groq_key"] = g_key.strip()
                 st.session_state["override_groq_model"] = g_model
-                st.success("Runtime settings updated.")
+                _set_flash("success", "Runtime settings updated.")
                 st.rerun()
 
     with col_diag:
@@ -1725,13 +1832,14 @@ def main() -> None:
     """Application entrypoint."""
     st.markdown(SAAS_CSS, unsafe_allow_html=True)
 
-    profiles = load_brand_profiles(BRANDS_JSON_PATH)
-    full_df = load_content_data(SAMPLE_CSV_PATH, CUSTOM_CSV_PATH)
+    profiles = load_brand_profiles(_brands_json_path())
+    full_df = load_content_data(SAMPLE_CSV_PATH, _custom_csv_path())
     memory, agent = build_services()
 
     selected_brand, page = render_sidebar(profiles, memory, agent)
     active_profile = profiles.get(selected_brand) or next(iter(profiles.values()))
     brand_df = filter_by_brand(full_df, selected_brand)
+    _render_flash()
 
     if page == "Dashboard":
         render_dashboard(selected_brand, active_profile, brand_df, memory)

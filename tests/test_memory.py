@@ -56,9 +56,11 @@ def test_brand_profile_persistence(tmp_path):
 
 
 def test_unconfigured_memory_manager_fails_gracefully():
-    mgr = HindsightMemoryManager(api_key="")
-    assert not mgr.is_configured()
+    for placeholder in ["", "   ", "your_hindsight_api_key_here", "YOUR_KEY_HERE"]:
+        mgr = HindsightMemoryManager(api_key=placeholder)
+        assert not mgr.is_configured()
 
+    mgr = HindsightMemoryManager(api_key="")
     conn = mgr.check_connection()
     assert conn["ok"] is False
     assert "HINDSIGHT_API_KEY" in conn["error"]

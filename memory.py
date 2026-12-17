@@ -84,6 +84,15 @@ DEFAULT_BRAND_PROFILES: dict[str, dict[str, Any]] = {
 }
 
 
+def is_placeholder_key(value: str | None) -> bool:
+    """Return True if an API key is blank or an unedited template placeholder."""
+    text = (value or "").strip()
+    if not text:
+        return True
+    lowered = text.lower()
+    return lowered.startswith("your_") or lowered.endswith("_here") or "placeholder" in lowered
+
+
 def sanitize_error_message(message: str, *secrets: str) -> str:
     """Redact API keys, Bearer tokens, and secret substrings from error text."""
     cleaned = str(message)
@@ -222,8 +231,8 @@ class HindsightMemoryManager:
         )
 
     def is_configured(self) -> bool:
-        """Return True if a Hindsight API key is present."""
-        return bool(self.api_key)
+        """Return True if a non-placeholder Hindsight API key is present."""
+        return not is_placeholder_key(self.api_key)
 
     def _client(self) -> Hindsight:
         if not self.is_configured():
