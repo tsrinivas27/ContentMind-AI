@@ -153,8 +153,11 @@ SAAS_CSS = """
         background: linear-gradient(165deg, #131D35 0%, #0F172A 100%);
         border: 1px solid rgba(99, 102, 241, 0.24);
         border-radius: 14px;
-        padding: 1rem 1.15rem;
-        min-height: 112px;
+        padding: 1rem 1.05rem;
+        min-height: 148px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
         box-shadow: 0 6px 20px rgba(2, 6, 23, 0.35);
         transition: border-color 0.2s ease, transform 0.2s ease;
     }
@@ -162,18 +165,19 @@ SAAS_CSS = """
         border-color: rgba(139, 92, 246, 0.55);
     }
     .cm-kpi-label {
-        font-size: 0.78rem;
+        font-size: 0.74rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
         color: #94A3B8;
-        margin-bottom: 0.45rem;
+        margin-bottom: 0.4rem;
     }
     .cm-kpi-value {
-        font-size: 1.55rem;
+        font-size: 1.25rem;
         font-weight: 700;
         color: #F8FAFC;
-        line-height: 1.2;
+        line-height: 1.25;
+        overflow-wrap: break-word;
     }
     .cm-kpi-sub {
         margin-top: 0.35rem;
@@ -348,8 +352,8 @@ def get_hindsight_status_summary(memory: HindsightMemoryManager) -> dict[str, st
     """Return honest, non-fabricated Hindsight status for Dashboard & Memory Explorer."""
     if not memory.is_configured():
         return {
-            "label": "Not Configured",
-            "sub": "Add HINDSIGHT_API_KEY in Settings",
+            "label": "Missing Key",
+            "sub": "Add key in Settings or Secrets",
             "pill_class": "cm-pill-amber",
         }
     tested = st.session_state.get("hindsight_connection_status")
@@ -513,7 +517,7 @@ def render_dashboard(
         f"Top platform: {kpis['top_channel']} · {kpis['top_format']}",
     )
     best_title = kpis.get("best_content_title", "N/A")
-    short_best = (best_title[:30] + "...") if len(best_title) > 33 else best_title
+    short_best = (best_title[:22] + "...") if len(best_title) > 25 else best_title
     _render_kpi_card(
         c4,
         "Best-Performing Content",
