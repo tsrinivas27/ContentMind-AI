@@ -1,0 +1,34 @@
+# Environment variables & API credentials
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*secrets*.json
+*credentials*.json
+.streamlit/secrets.toml
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python artifacts & test caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local runtime state, logs & IDE files
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+data/local_brands.json
+data/custom_content.csv
+data/user_content_cache.csv
